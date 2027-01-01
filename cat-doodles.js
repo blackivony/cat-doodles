@@ -60,6 +60,19 @@ async function fetchFile(name, url) {
   }
 }
 
+// iOS shows a blank widget when a picture has too many pixels, so shrink big ones.
+function shrink(img) {
+  const MAX = 800;
+  const k = Math.min(1, MAX / Math.max(img.size.width, img.size.height));
+  if (k === 1) return img;
+  const dc = new DrawContext();
+  dc.size = new Size(Math.round(img.size.width * k), Math.round(img.size.height * k));
+  dc.respectScreenScale = false;
+  dc.opaque = false;
+  dc.drawImageInRect(img, new Rect(0, 0, dc.size.width, dc.size.height));
+  return dc.getImage();
+}
+
 function at(time) {
   const d = new Date();
   d.setHours(Math.floor(time / 100), time % 100, 0, 0);
@@ -129,7 +142,7 @@ if (!asleep) {
 const w = new ListWidget();
 w.setPadding(0, 0, 0, 0);
 if (img) {
-  w.backgroundImage = img;
+  w.backgroundImage = config.runsInWidget ? shrink(img) : img;
 } else {
   w.backgroundColor = new Color("#fdf6ec");
   w.addSpacer();
