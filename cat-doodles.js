@@ -15,7 +15,7 @@ const TITLE = "Doodle #{n} - Catscape Navigator";
 const ADDRESS = "http://www.ourcats.com/doodle/{n}";
 const GALLERY_TITLE = "Doodle archive";
 // How big the window's title bar, buttons and text are. 1 is tiny, 1.5 is chunky.
-const CHROME = 1.5;
+const CHROME = 1.3;
 // The day changes at midnight in this time zone, wherever the phone is.
 const TIMEZONE = "America/Los_Angeles";
 // For testing only: true makes the script forget everything and start again at
@@ -115,7 +115,9 @@ async function notifyNew(current) {
 // Widget size in points for this phone. Slightly small is safe; too big gets cut off.
 function widgetSize(family) {
   const s = Device.screenSize();
-  const sw = Math.min(s.width, s.height);
+  let sw = Math.min(s.width, s.height);
+  // Some phones report the screen in pixels, not points. No iPhone is 600 points wide.
+  if (sw > 600) sw = Math.round(sw / Device.screenScale());
   const known = { 430: [170, 364, 382], 428: [170, 364, 382], 414: [169, 360, 379], 393: [158, 338, 354], 390: [158, 338, 354], 375: [155, 329, 345] };
   const k = known[sw] || [Math.round(sw * 0.39), Math.round(sw * 0.84), Math.round(sw * 0.88)];
   if (family === "small") return new Size(k[0], k[0]);
@@ -166,7 +168,8 @@ function buildWidget(img, asleep, family) {
 
   // Desktop, then the window.
   fill("#008080", 0, 0, W, H);
-  const PAD = 8;
+  // A wide enough desktop margin that a slightly different widget shape only trims teal.
+  const PAD = 10;
   raised(PAD, PAD, W - PAD * 2, H - PAD * 2);
   const ix = PAD + 3;
   const iw = W - PAD * 2 - 6;
