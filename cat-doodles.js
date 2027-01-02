@@ -26,7 +26,8 @@ const EXTRA_TOP_BOTTOM = 0;
 // The day changes at midnight in this time zone, wherever the phone is.
 const TIMEZONE = "America/Los_Angeles";
 // For testing only: true makes the script forget everything and start again at
-// doodle 1 each time it runs. Leave it false on the phone the gift is for.
+// doodle 1 each time you tap play in Scriptable. The home screen widget ignores
+// it. Leave it false on the phone the gift is for.
 const RESET = false;
 // For testing only: "small", "medium" or "large" makes a tap on play show the
 // widget itself inside Scriptable, not today's doodle. "" turns it off.
@@ -48,7 +49,7 @@ const hhmm = W.hour * 100 + W.minute;
 // How far TIMEZONE's clock is from UTC, in milliseconds.
 const offset = Date.UTC(W.year, W.month - 1, W.day, W.hour, W.minute) - Math.floor(now.getTime() / 60000) * 60000;
 
-if (RESET && fm.fileExists(statePath)) fm.remove(statePath);
+if (RESET && !config.runsInWidget && fm.fileExists(statePath)) fm.remove(statePath);
 let state = { n: 0, date: "", files: [], notified: [] };
 if (fm.fileExists(statePath)) state = JSON.parse(fm.readString(statePath));
 // history: one entry for every day a doodle was shown, oldest first.
