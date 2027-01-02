@@ -14,6 +14,8 @@ const NOTIFY_HOUR = 9;
 const TITLE = "Doodle #{n} - Catscape Navigator";
 const ADDRESS = "http://www.ourcats.com/doodle/{n}";
 const GALLERY_TITLE = "Doodle archive";
+// How big the window's title bar, buttons and text are. 1 is tiny, 1.5 is chunky.
+const CHROME = 1.5;
 // The day changes at midnight in this time zone, wherever the phone is.
 const TIMEZONE = "America/Los_Angeles";
 // For testing only: true makes the script forget everything and start again at
@@ -171,39 +173,54 @@ function buildWidget(img, asleep, family) {
   let y = PAD + 3;
   const bottom = H - PAD - 3;
 
+  // Sizes of the window's bars and buttons, in points, scaled by CHROME.
+  const u = small ? CHROME * 0.85 : CHROME;
+  const barH = 18 * u;
+  const btnW = 14 * u;
+  const btnH = 12 * u;
+  const rowH = 16 * u;
+  const statusH = 13 * u;
+
   // Title bar: dark blue fading to light blue, painted as thin strips.
   const STRIPS = 40;
   for (let i = 0; i < STRIPS; i++) {
     const t = i / (STRIPS - 1);
     const mix = (a, b) => Math.round(a + (b - a) * t).toString(16).padStart(2, "0");
-    fill("#" + mix(0x00, 0x10) + mix(0x00, 0x84) + mix(0x80, 0xd0), ix + (iw * i) / STRIPS, y, iw / STRIPS + 0.5, 18);
+    fill("#" + mix(0x00, 0x10) + mix(0x00, 0x84) + mix(0x80, 0xd0), ix + (iw * i) / STRIPS, y, iw / STRIPS + 0.5, barH);
   }
   const buttons = small ? 1 : 3;
   const title = TITLE.replace("{n}", state.n);
   // The small widget only has room for the first part of the title.
-  text(asleep ? "404 - cats asleep" : small ? title.split(" - ")[0] : title, ix + 4, y, iw - 8 - buttons * 16, 18, 9, "#ffffff", true);
+  const shown = asleep ? "404 - cats asleep" : small ? title.split(" - ")[0] : title;
+  // Shrink the title's letters if it would run into the buttons.
+  const room = iw - 8 - buttons * (btnW + 2);
+  const titlePt = Math.min(8.5 * u, room / (shown.length * 0.7));
+  text(shown, ix + 4, y, room, barH, titlePt, "#ffffff", true);
   for (let i = 0; i < buttons; i++) {
-    const bx = ix + iw - 2 - 14 - i * 16;
-    raised(bx, y + 3, 14, 12);
-    if (i === 0) text("×", bx, y + 2.5, 13, 12, 9, "#000000", true, "center");
+    const bx = ix + iw - 2 - btnW - i * (btnW + 2);
+    const by = y + (barH - btnH) / 2;
+    raised(bx, by, btnW, btnH);
+    // Close: a cross. Maximise: a box with a thick top. Minimise: a bar at the bottom.
+    if (i === 0) text("×", bx, by - 0.5 * u, btnW - 1, btnH, 9 * u, "#000000", true, "center");
     if (i === 1) {
-      fill("#000000", bx + 3, y + 5, 7, 7);
-      fill("#c0c0c0", bx + 4, y + 7, 5, 4);
+      fill("#000000", bx + 3 * u, by + 2 * u, btnW - 7 * u, btnH - 5 * u);
+      fill("#c0c0c0", bx + 4 * u, by + 4 * u, btnW - 9 * u, btnH - 8 * u);
     }
-    if (i === 2) fill("#000000", bx + 3, y + 11, 6, 2);
+    if (i === 2) fill("#000000", bx + 3 * u, by + btnH - 4 * u, btnW - 8 * u, 2 * u);
   }
-  y += 18 + 2;
+  y += barH + 2;
 
   // Address bar (left out of the small widget, where there's no room).
   if (!small) {
-    text("Address", ix + 2, y, 44, 16, 8, "#000000");
-    sunken(ix + 44, y + 1, iw - 44, 14);
-    text(ADDRESS.replace("{n}", String(state.n).padStart(3, "0")), ix + 48, y + 1, iw - 52, 14, 8, "#000000");
-    y += 16 + 2;
+    const lab = 44 * u;
+    text("Address", ix + 2, y, lab, rowH, 8 * u, "#000000");
+    sunken(ix + lab, y + 1, iw - lab, rowH - 2);
+    text(ADDRESS.replace("{n}", String(state.n).padStart(3, "0")), ix + lab + 4, y + 1, iw - lab - 8, rowH - 2, 8 * u, "#000000");
+    y += rowH + 2;
   }
 
   // The page: the doodle on white.
-  const ph = bottom - y - (small ? 0 : 13 + 2);
+  const ph = bottom - y - (small ? 0 : statusH + 2);
   sunken(ix, y, iw, ph);
   if (img) {
     const side = Math.min(iw, ph) - 6;
@@ -216,10 +233,10 @@ function buildWidget(img, asleep, family) {
 
   // Status bar.
   if (!small) {
-    sunken(ix, y, iw, 13, "#c0c0c0");
-    text(asleep ? "Waiting for cats..." : "Done", ix + 4, y, iw / 2, 13, 8, "#000000");
+    sunken(ix, y, iw, statusH, "#c0c0c0");
+    text(asleep ? "Waiting for cats..." : "Done", ix + 4, y, iw / 2, statusH, 8 * u, "#000000");
     const date = new Intl.DateTimeFormat("en-US", { timeZone: TIMEZONE, weekday: "short", day: "numeric", month: "short" }).format(now);
-    text(date, ix + iw / 2, y, iw / 2 - 4, 13, 8, "#000000", false, "right");
+    text(date, ix + iw / 2, y, iw / 2 - 4, statusH, 8 * u, "#000000", false, "right");
   }
 
   const w = new ListWidget();
