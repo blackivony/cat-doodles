@@ -116,14 +116,18 @@ async function notifyNew(current) {
 
 // ---------- The widget: a retro browser window ----------
 
-// Widget size in points for this phone. Slightly small is safe; too big gets cut off.
+// Widget size in points for this device. Slightly small is safe; too big gets cut off.
 function widgetSize(family) {
   const s = Device.screenSize();
-  let sw = Math.min(s.width, s.height);
-  // Some phones report the screen in pixels, not points. No iPhone is 600 points wide.
-  if (sw > 600) sw = Math.round(sw / Device.screenScale());
-  const known = { 430: [170, 364, 382], 428: [170, 364, 382], 414: [169, 360, 379], 393: [158, 338, 354], 390: [158, 338, 354], 375: [155, 329, 345] };
-  const k = known[sw] || [Math.round(sw * 0.39), Math.round(sw * 0.84), Math.round(sw * 0.88)];
+  const sw = Math.min(s.width, s.height);
+  let k;
+  if (Device.isPad()) {
+    // On an iPad the large widget is a square.
+    k = sw >= 1000 ? [170, 378, 378] : sw >= 820 ? [155, 342, 342] : [141, 305, 305];
+  } else {
+    const known = { 430: [170, 364, 382], 428: [170, 364, 382], 414: [169, 360, 379], 393: [158, 338, 354], 390: [158, 338, 354], 375: [155, 329, 345] };
+    k = known[sw] || [Math.round(sw * 0.39), Math.round(sw * 0.84), Math.round(sw * 0.88)];
+  }
   if (family === "small") return new Size(k[0], k[0]);
   if (family === "medium") return new Size(k[1], k[0]);
   return new Size(k[1], k[2]);
@@ -173,10 +177,8 @@ function buildWidget(img, asleep, family) {
   // Desktop, then the window.
   fill("#008080", 0, 0, W, H);
   // Teal desktop showing around the window, in points.
-  // iOS trims the top and bottom of a large widget's picture to make it square,
-  // so the large size gets extra there to end up even all round.
   const PAD = MARGIN;
-  const PADY = MARGIN + (family === "large" ? Math.max(0, (H - W) / 2) : 0) + EXTRA_TOP_BOTTOM;
+  const PADY = MARGIN + EXTRA_TOP_BOTTOM;
   raised(PAD, PADY, W - PAD * 2, H - PADY * 2);
   const ix = PAD + 3;
   const iw = W - PAD * 2 - 6;
