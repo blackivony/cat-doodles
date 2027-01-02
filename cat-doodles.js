@@ -82,19 +82,6 @@ async function fetchFile(name, url) {
   }
 }
 
-// iOS shows a blank widget when a picture has too many pixels, so shrink big ones.
-function shrink(img) {
-  const MAX = 800;
-  const k = Math.min(1, MAX / Math.max(img.size.width, img.size.height));
-  if (k === 1) return img;
-  const dc = new DrawContext();
-  dc.size = new Size(Math.round(img.size.width * k), Math.round(img.size.height * k));
-  dc.respectScreenScale = false;
-  dc.opaque = false;
-  dc.drawImageInRect(img, new Rect(0, 0, dc.size.width, dc.size.height));
-  return dc.getImage();
-}
-
 // The moment a TIMEZONE clock shows this HHMM time today (or some days later).
 function at(time, daysLater) {
   return new Date(Date.UTC(W.year, W.month - 1, W.day + (daysLater || 0), Math.floor(time / 100), time % 100) - offset);
@@ -134,130 +121,112 @@ function widgetSize(family) {
   return new Size(k[1], k[2]);
 }
 
-const GREY = new Color("#c0c0c0");
-const DARK = new Color("#808080");
-const font = (size, bold) => new Font(bold ? "Verdana-Bold" : "Verdana", size);
-
-function label(stack, text, size, color, bold) {
-  const t = stack.addText(text);
-  t.font = font(size, bold);
-  t.textColor = color || Color.black();
-  t.lineLimit = 1;
-  t.minimumScaleFactor = 0.6;
-  return t;
-}
-
-// A raised grey button with one character on it, like the window's close box.
-function button(stack, glyph) {
-  const b = stack.addStack();
-  b.size = new Size(14, 13);
-  b.backgroundColor = GREY;
-  b.borderWidth = 1;
-  b.borderColor = Color.black();
-  b.centerAlignContent();
-  label(b, glyph, 8, Color.black(), true);
-}
-
+// The whole window is painted as one picture, then used as the widget's background.
 function buildWidget(img, asleep, family) {
   const size = widgetSize(family);
   const small = family === "small";
-  const w = new ListWidget();
-  w.backgroundColor = new Color("#008080");
-  w.setPadding(0, 0, 0, 0);
-  w.url = URLScheme.forRunningScript();
+  const W = size.width;
+  const H = size.height;
+  // Paint at 2-3 pixels per point, but stay under the pixel limit iOS puts on widgets.
+  const k = Math.min(3, Math.sqrt(600000 / (W * H)));
+  const dc = new DrawContext();
+  dc.size = new Size(Math.round(W * k), Math.round(H * k));
+  dc.respectScreenScale = false;
+  dc.opaque = true;
 
-  // Bevel: white on the top and left, dark on the bottom and right.
-  const PAD = 7;
-  const e1 = w.addStack();
-  e1.backgroundColor = Color.black();
-  e1.setPadding(0, 0, 1, 1);
-  const e2 = e1.addStack();
-  e2.backgroundColor = Color.white();
-  e2.setPadding(1, 1, 0, 0);
-  const e3 = e2.addStack();
-  e3.backgroundColor = DARK;
-  e3.setPadding(0, 0, 1, 1);
+  const R = (x, y, w, h) => new Rect(x * k, y * k, w * k, h * k);
+  const fill = (c, x, y, w, h) => {
+    dc.setFillColor(new Color(c));
+    dc.fillRect(R(x, y, w, h));
+  };
+  // One line of text, vertically centred in a box h tall.
+  const text = (str, x, y, w, h, pt, c, bold, align) => {
+    dc.setFont(new Font(bold ? "Verdana-Bold" : "Verdana", pt * k));
+    dc.setTextColor(new Color(c));
+    if (align === "right") dc.setTextAlignedRight();
+    else if (align === "center") dc.setTextAlignedCenter();
+    else dc.setTextAlignedLeft();
+    dc.drawTextInRect(str, R(x, y + (h - pt * 1.25) / 2, w, pt * 1.4));
+  };
+  // Raised: light on the top and left, dark on the bottom and right.
+  const raised = (x, y, w, h) => {
+    fill("#000000", x, y, w, h);
+    fill("#ffffff", x, y, w - 1, h - 1);
+    fill("#808080", x + 1, y + 1, w - 2, h - 2);
+    fill("#c0c0c0", x + 1, y + 1, w - 3, h - 3);
+  };
+  // Sunken: the other way round, with a white inside.
+  const sunken = (x, y, w, h, inside) => {
+    fill("#808080", x, y, w, h);
+    fill("#ffffff", x + 1, y + 1, w - 1, h - 1);
+    fill(inside || "#ffffff", x + 1, y + 1, w - 2, h - 2);
+  };
 
-  const body = e3.addStack();
-  const bw = size.width - PAD * 2 - 3 - 4;
-  const bh = size.height - PAD * 2 - 3 - 4;
-  body.size = new Size(bw + 4, bh + 4);
-  body.backgroundColor = GREY;
-  body.setPadding(2, 2, 2, 2);
-  body.layoutVertically();
-  body.spacing = 2;
+  // Desktop, then the window.
+  fill("#008080", 0, 0, W, H);
+  const PAD = 8;
+  raised(PAD, PAD, W - PAD * 2, H - PAD * 2);
+  const ix = PAD + 3;
+  const iw = W - PAD * 2 - 6;
+  let y = PAD + 3;
+  const bottom = H - PAD - 3;
 
-  // Title bar.
-  const bar = body.addStack();
-  bar.size = new Size(bw, 18);
-  const g = new LinearGradient();
-  g.colors = [new Color("#000080"), new Color("#1084d0")];
-  g.locations = [0, 1];
-  g.startPoint = new Point(0, 0.5);
-  g.endPoint = new Point(1, 0.5);
-  bar.backgroundGradient = g;
-  bar.setPadding(0, 4, 0, 2);
-  bar.centerAlignContent();
-  bar.spacing = 2;
-  // The small widget only has room for the first part of the title.
-  const title = TITLE.replace("{n}", state.n);
-  label(bar, asleep ? "404 - cats asleep" : small ? title.split(" - ")[0] : title, 9, Color.white(), true);
-  bar.addSpacer();
-  if (!small) {
-    button(bar, "_");
-    button(bar, "□");
+  // Title bar: dark blue fading to light blue, painted as thin strips.
+  const STRIPS = 40;
+  for (let i = 0; i < STRIPS; i++) {
+    const t = i / (STRIPS - 1);
+    const mix = (a, b) => Math.round(a + (b - a) * t).toString(16).padStart(2, "0");
+    fill("#" + mix(0x00, 0x10) + mix(0x00, 0x84) + mix(0x80, 0xd0), ix + (iw * i) / STRIPS, y, iw / STRIPS + 0.5, 18);
   }
-  button(bar, "×");
+  const buttons = small ? 1 : 3;
+  const title = TITLE.replace("{n}", state.n);
+  // The small widget only has room for the first part of the title.
+  text(asleep ? "404 - cats asleep" : small ? title.split(" - ")[0] : title, ix + 4, y, iw - 8 - buttons * 16, 18, 9, "#ffffff", true);
+  for (let i = 0; i < buttons; i++) {
+    const bx = ix + iw - 2 - 14 - i * 16;
+    raised(bx, y + 3, 14, 12);
+    if (i === 0) text("×", bx, y + 2.5, 13, 12, 9, "#000000", true, "center");
+    if (i === 1) {
+      fill("#000000", bx + 3, y + 5, 7, 7);
+      fill("#c0c0c0", bx + 4, y + 7, 5, 4);
+    }
+    if (i === 2) fill("#000000", bx + 3, y + 11, 6, 2);
+  }
+  y += 18 + 2;
 
   // Address bar (left out of the small widget, where there's no room).
   if (!small) {
-    const row = body.addStack();
-    row.size = new Size(bw, 16);
-    row.centerAlignContent();
-    row.spacing = 4;
-    label(row, "Address", 8);
-    const field = row.addStack();
-    field.size = new Size(bw - 46, 14);
-    field.backgroundColor = Color.white();
-    field.borderWidth = 1;
-    field.borderColor = DARK;
-    field.setPadding(0, 3, 0, 3);
-    field.centerAlignContent();
-    label(field, ADDRESS.replace("{n}", String(state.n).padStart(3, "0")), 8);
-    field.addSpacer();
+    text("Address", ix + 2, y, 44, 16, 8, "#000000");
+    sunken(ix + 44, y + 1, iw - 44, 14);
+    text(ADDRESS.replace("{n}", String(state.n).padStart(3, "0")), ix + 48, y + 1, iw - 52, 14, 8, "#000000");
+    y += 16 + 2;
   }
 
   // The page: the doodle on white.
-  const ch = small ? bh - 18 - 2 : bh - 18 - 16 - 13 - 6;
-  const page = body.addStack();
-  page.size = new Size(bw, ch);
-  page.backgroundColor = Color.white();
-  page.borderWidth = 1;
-  page.borderColor = DARK;
-  page.centerAlignContent();
-  page.addSpacer();
+  const ph = bottom - y - (small ? 0 : 13 + 2);
+  sunken(ix, y, iw, ph);
   if (img) {
-    const side = Math.min(bw, ch) - 4;
-    const pic = page.addImage(shrink(img));
-    pic.imageSize = new Size(side, side);
+    const side = Math.min(iw, ph) - 6;
+    dc.drawImageInRect(img, R(ix + (iw - side) / 2, y + (ph - side) / 2, side, side));
   } else {
-    const t = page.addText("The cats are asleep.\nNew doodle soon.");
-    t.font = font(10);
-    t.textColor = Color.black();
-    t.centerAlignText();
+    text("The cats are asleep.", ix, y + ph / 2 - 14, iw, 14, 10, "#000000", false, "center");
+    text("New doodle soon.", ix, y + ph / 2, iw, 14, 10, "#000000", false, "center");
   }
-  page.addSpacer();
+  y += ph + 2;
 
   // Status bar.
   if (!small) {
-    const status = body.addStack();
-    status.size = new Size(bw, 13);
-    status.setPadding(0, 3, 0, 3);
-    status.centerAlignContent();
-    label(status, asleep ? "Waiting for cats..." : "Done", 8);
-    status.addSpacer();
-    label(status, new Intl.DateTimeFormat("en-US", { timeZone: TIMEZONE, weekday: "short", day: "numeric", month: "short" }).format(now), 8);
+    sunken(ix, y, iw, 13, "#c0c0c0");
+    text(asleep ? "Waiting for cats..." : "Done", ix + 4, y, iw / 2, 13, 8, "#000000");
+    const date = new Intl.DateTimeFormat("en-US", { timeZone: TIMEZONE, weekday: "short", day: "numeric", month: "short" }).format(now);
+    text(date, ix + iw / 2, y, iw / 2 - 4, 13, 8, "#000000", false, "right");
   }
+
+  const w = new ListWidget();
+  w.setPadding(0, 0, 0, 0);
+  w.backgroundColor = new Color("#008080");
+  w.backgroundImage = dc.getImage();
+  w.url = URLScheme.forRunningScript();
   return w;
 }
 
