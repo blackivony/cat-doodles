@@ -245,7 +245,11 @@ function buildWidget(img, asleep, family) {
   const w = new ListWidget();
   w.setPadding(0, 0, 0, 0);
   w.backgroundColor = new Color("#008080");
-  w.backgroundImage = dc.getImage();
+  // Fit the whole picture inside the widget, whatever its exact shape. Any gap
+  // left over is the same teal as the desktop, so it doesn't show.
+  const pic = w.addImage(dc.getImage());
+  pic.applyFittingContentMode();
+  pic.centerAlignImage();
   w.url = URLScheme.forRunningScript();
   return w;
 }
@@ -379,7 +383,7 @@ if (!asleep) {
   if (fm.fileExists(path)) img = fm.readImage(path);
 }
 
-if (!config.runsInWidget && PREVIEW) {
+if (!config.runsInWidget && ["small", "medium", "large"].includes(PREVIEW)) {
   const w = buildWidget(img, asleep, PREVIEW);
   if (PREVIEW === "small") await w.presentSmall();
   else if (PREVIEW === "medium") await w.presentMedium();
