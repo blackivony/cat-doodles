@@ -14,18 +14,29 @@ const NOTIFY_HOUR = 9;
 const TITLE = "Doodle #{n} - Catscape Navigator";
 const ADDRESS = "http://www.ourcats.com/doodle/{n}";
 const GALLERY_TITLE = "Doodle archive";
+// The day changes at midnight in this time zone, wherever the phone is.
+const TIMEZONE = "America/Los_Angeles";
+// For testing only: true makes the script forget everything and start again at
+// doodle 1 each time it runs. Leave it false on the phone the gift is for.
+const RESET = false;
 
 const fm = FileManager.local();
 const dir = fm.joinPath(fm.documentsDirectory(), "cat-doodles");
 if (!fm.fileExists(dir)) fm.createDirectory(dir);
 const statePath = fm.joinPath(dir, "state.json");
 
-const df = new DateFormatter();
-df.dateFormat = "yyyy-MM-dd";
+// The date and time on a clock in TIMEZONE right now.
 const now = new Date();
-const today = df.string(now);
-const hhmm = now.getHours() * 100 + now.getMinutes();
+const W = {};
+for (const x of new Intl.DateTimeFormat("en-US", { timeZone: TIMEZONE, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).formatToParts(now)) W[x.type] = Number(x.value);
+W.hour = W.hour % 24;
+const two = (n) => String(n).padStart(2, "0");
+const today = W.year + "-" + two(W.month) + "-" + two(W.day);
+const hhmm = W.hour * 100 + W.minute;
+// How far TIMEZONE's clock is from UTC, in milliseconds.
+const offset = Date.UTC(W.year, W.month - 1, W.day, W.hour, W.minute) - Math.floor(now.getTime() / 60000) * 60000;
 
+if (RESET && fm.fileExists(statePath)) fm.remove(statePath);
 let state = { n: 0, date: "", files: [], notified: [] };
 if (fm.fileExists(statePath)) state = JSON.parse(fm.readString(statePath));
 // history: one entry for every day a doodle was shown, oldest first.
@@ -81,10 +92,9 @@ function shrink(img) {
   return dc.getImage();
 }
 
-function at(time) {
-  const d = new Date();
-  d.setHours(Math.floor(time / 100), time % 100, 0, 0);
-  return d;
+// The moment a TIMEZONE clock shows this HHMM time today (or some days later).
+function at(time, daysLater) {
+  return new Date(Date.UTC(W.year, W.month - 1, W.day + (daysLater || 0), Math.floor(time / 100), time % 100) - offset);
 }
 
 // One notification per doodle, at the time it appears. Doodles whose time has
@@ -243,9 +253,7 @@ function buildWidget(img, asleep, family) {
     status.centerAlignContent();
     label(status, asleep ? "Waiting for cats..." : "Done", 8);
     status.addSpacer();
-    const sf = new DateFormatter();
-    sf.dateFormat = "EEE d MMM";
-    label(status, sf.string(now), 8);
+    label(status, new Intl.DateTimeFormat("en-US", { timeZone: TIMEZONE, weekday: "short", day: "numeric", month: "short" }).format(now), 8);
   }
   return w;
 }
@@ -290,7 +298,7 @@ button:disabled{color:#808080}
   <div class="grid" id="grid"></div>
   <div class="status"><span id="count"></span><span style="text-align:right;color:#ff0000;font-weight:bold">&#9632; today</span></div>
 </div>
-<div id="view"><div class="win"><div class="bar"><span id="vtitle"></span><button id="close">&times;</button></div><div id="vimgs"></div></div></div>
+<div id="view"><div class="win"><div class="bar"><span id="vtitle"></span><button id="close">Calendar</button></div><div id="vimgs"></div></div></div>
 <script>
 const DAYS = ${JSON.stringify(days)};
 const TODAY = "${todayStr}";
@@ -329,6 +337,7 @@ $("close").addEventListener("click", () => $("view").classList.remove("on"));
 $("prev").addEventListener("click", () => { if (cur > minM) { cur--; draw(); } });
 $("next").addEventListener("click", () => { if (cur < maxM) { cur++; draw(); } });
 draw();
+show(TODAY);
 </script></body></html>`;
 }
 
@@ -388,13 +397,13 @@ if (config.runsInWidget) {
   } else if (nextSlot) {
     refresh = at(nextSlot.time);
   } else {
-    refresh.setDate(refresh.getDate() + 1);
-    refresh.setHours(0, 5, 0, 0);
+    refresh = at(5, 1);
   }
   w.refreshAfterDate = refresh;
   Script.setWidget(w);
 } else {
-  // Opened in the app (a tap on the widget or the notification): show the gallery.
+  // Opened in the app (a tap on the widget or the notification): show today's
+  // doodle large, with the calendar of earlier ones behind it.
   // Today's later doodles stay hidden until their time comes.
   const days = state.history.map((d) => {
     const files = d.date === today ? d.files.filter((f, i) => i === 0 || f.time <= hhmm) : d.files;
