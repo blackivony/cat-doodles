@@ -16,6 +16,10 @@ const ADDRESS = "http://www.ourcats.com/doodle/{n}";
 const GALLERY_TITLE = "Doodle archive";
 // How big the window's title bar, buttons and text are. 1 is tiny, 1.5 is chunky.
 const CHROME = 1.3;
+// Teal showing around the window, in points. If the top and bottom come out
+// thinner or thicker than the sides, nudge EXTRA_TOP_BOTTOM up or down.
+const MARGIN = 10;
+const EXTRA_TOP_BOTTOM = 0;
 // The day changes at midnight in this time zone, wherever the phone is.
 const TIMEZONE = "America/Los_Angeles";
 // For testing only: true makes the script forget everything and start again at
@@ -168,13 +172,16 @@ function buildWidget(img, asleep, family) {
 
   // Desktop, then the window.
   fill("#008080", 0, 0, W, H);
-  // A wide enough desktop margin that a slightly different widget shape only trims teal.
-  const PAD = 10;
-  raised(PAD, PAD, W - PAD * 2, H - PAD * 2);
+  // Teal desktop showing around the window, in points.
+  // iOS trims the top and bottom of a large widget's picture to make it square,
+  // so the large size gets extra there to end up even all round.
+  const PAD = MARGIN;
+  const PADY = MARGIN + (family === "large" ? Math.max(0, (H - W) / 2) : 0) + EXTRA_TOP_BOTTOM;
+  raised(PAD, PADY, W - PAD * 2, H - PADY * 2);
   const ix = PAD + 3;
   const iw = W - PAD * 2 - 6;
-  let y = PAD + 3;
-  const bottom = H - PAD - 3;
+  let y = PADY + 3;
+  const bottom = H - PADY - 3;
 
   // Sizes of the window's bars and buttons, in points, scaled by CHROME.
   const u = small ? CHROME * 0.85 : CHROME;
@@ -245,11 +252,7 @@ function buildWidget(img, asleep, family) {
   const w = new ListWidget();
   w.setPadding(0, 0, 0, 0);
   w.backgroundColor = new Color("#008080");
-  // Fit the whole picture inside the widget, whatever its exact shape. Any gap
-  // left over is the same teal as the desktop, so it doesn't show.
-  const pic = w.addImage(dc.getImage());
-  pic.applyFittingContentMode();
-  pic.centerAlignImage();
+  w.backgroundImage = dc.getImage();
   w.url = URLScheme.forRunningScript();
   return w;
 }
