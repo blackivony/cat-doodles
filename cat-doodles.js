@@ -100,17 +100,20 @@ function at(time, daysLater) {
   return new Date(Date.UTC(W.year, W.month - 1, W.day + (daysLater || 0), Math.floor(time / 100), time % 100) - offset);
 }
 
-// One notification per doodle, at the time it appears. Doodles whose time has
-// already passed don't notify, except the one on screen right now.
+// One notification each time the picture changes: once for the day's doodle,
+// and once for a timed extra at the time it appears. Renaming a file doesn't
+// count as a change. Doodles whose time has already passed don't notify,
+// except the one on screen right now.
 async function notifyNew(current) {
   for (const f of state.files) {
-    if (state.notified.includes(f.name)) continue;
-    state.notified.push(f.name);
+    const key = state.n + "@" + f.time;
+    if (state.notified.includes(key) || state.notified.includes(f.name)) continue;
+    state.notified.push(key);
     const when = at(f.time || NOTIFY_HOUR * 100);
     if (when <= now && f.name !== current.name) continue;
     try {
       const note = new Notification();
-      note.identifier = "cat-doodle-" + f.name;
+      note.identifier = "cat-doodle-" + key;
       note.title = "New cat doodle";
       note.body = "Doodle #" + state.n + " is waiting for you.";
       note.openURL = URLScheme.forRunningScript();
