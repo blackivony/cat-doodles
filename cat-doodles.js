@@ -3,16 +3,19 @@
 // Tapping it opens a calendar of every doodle shown so far.
 //
 // File names in the doodles folder:
-//   014.png        doodle for day 14
-//   014-1800.png   a second doodle for day 14, shown from 18:00
-//   sleeping.png   shown when the next day's doodle isn't drawn yet
+//   014 Butter thief.jpg        doodle for day 14, called "Butter thief"
+//   014-1800 Evening loaf.jpg   a second doodle for day 14, shown from 18:00
+//   014.jpg                     no name: it is called "Doodle #14"
+//   sleeping.png                shown when the next day's doodle isn't drawn yet
+// The number sets the order. The name is what the title bar shows.
 const REPO = "blackivony/cat-doodles";
 const FOLDER = "doodles";
 // Hour (0-23) of the notification for a day's first doodle.
 const NOTIFY_HOUR = 9;
-// Words on the browser window. {n} becomes the doodle number.
-const TITLE = "Doodle #{n} - Catscape Navigator";
-const ADDRESS = "http://www.ourcats.com/doodle/{n}";
+// Words on the browser window. {name} is the doodle's name, {date} is today's
+// date and {n} is the doodle number.
+const TITLE = "{name} - {date}";
+const ADDRESS = "http://www.tittens.com/doodle/{n}";
 const GALLERY_TITLE = "Doodle archive";
 // How big the window's title bar, buttons and text are. 1 is tiny, 1.5 is chunky.
 const CHROME = 1.3;
@@ -67,8 +70,12 @@ async function listFolder() {
 function doodlesFor(items, n) {
   const out = [];
   for (const it of items) {
-    const m = /^(\d{3})(?:-([0-2]\d[0-5]\d))?\.(png|jpe?g)$/i.exec(it.name);
-    if (m && Number(m[1]) === n) out.push({ name: it.name, time: Number(m[2] || 0), url: it.download_url });
+    const m = /^(\d{3})(?:-([0-2]\d[0-5]\d))?(?:[ _-]+(.+?))?\.(png|jpe?g)$/i.exec(it.name);
+    if (!m || Number(m[1]) !== n) continue;
+    // "butter-thief" and "butter_thief" read as "butter thief"; a name with spaces is kept as written.
+    let title = m[3] || "";
+    if (title && !title.includes(" ")) title = title.replace(/[_-]+/g, " ");
+    out.push({ name: it.name, time: Number(m[2] || 0), url: it.download_url, title: title });
   }
   return out.sort((a, b) => a.time - b.time);
 }
@@ -134,7 +141,7 @@ function widgetSize(family) {
 }
 
 // The whole window is painted as one picture, then used as the widget's background.
-function buildWidget(img, asleep, family) {
+function buildWidget(img, asleep, family, doodleName) {
   const size = widgetSize(family);
   const small = family === "small";
   const W = size.width;
@@ -201,7 +208,8 @@ function buildWidget(img, asleep, family) {
     fill("#" + mix(0x00, 0x10) + mix(0x00, 0x84) + mix(0x80, 0xd0), ix + (iw * i) / STRIPS, y, iw / STRIPS + 0.5, barH);
   }
   const buttons = small ? 1 : 3;
-  const title = TITLE.replace("{n}", state.n);
+  const date = new Intl.DateTimeFormat("en-US", { timeZone: TIMEZONE, day: "numeric", month: "short", year: "numeric" }).format(now);
+  const title = TITLE.replace("{name}", doodleName || "Doodle #" + state.n).replace("{date}", date).replace("{n}", state.n);
   // The small widget only has room for the first part of the title.
   const shown = asleep ? "404 - cats asleep" : small ? title.split(" - ")[0] : title;
   // Shrink the title's letters if it would run into the buttons.
@@ -247,8 +255,7 @@ function buildWidget(img, asleep, family) {
   if (!small) {
     sunken(ix, y, iw, statusH, "#c0c0c0");
     text(asleep ? "Waiting for cats..." : "Done", ix + 4, y, iw / 2, statusH, 8 * u, "#000000");
-    const date = new Intl.DateTimeFormat("en-US", { timeZone: TIMEZONE, weekday: "short", day: "numeric", month: "short" }).format(now);
-    text(date, ix + iw / 2, y, iw / 2 - 4, statusH, 8 * u, "#000000", false, "right");
+    if (!asleep) text("Doodle #" + state.n, ix + iw / 2, y, iw / 2 - 4, statusH, 8 * u, "#000000", false, "right");
   }
 
   const w = new ListWidget();
@@ -330,7 +337,7 @@ function draw() {
 function show(key) {
   const e = byDate[key]; if (!e) return;
   const dt = new Date(+key.slice(0,4), +key.slice(5,7) - 1, +key.slice(8,10));
-  $("vtitle").textContent = "Doodle #" + e.n + " - " + dt.getDate() + " " + MONTHS[dt.getMonth()] + " " + dt.getFullYear();
+  $("vtitle").textContent = (e.name || "Doodle #" + e.n) + " - " + dt.getDate() + " " + MONTHS[dt.getMonth()] + " " + dt.getFullYear();
   $("vimgs").innerHTML = e.imgs.map(u => '<img src="' + u + '">').join("");
   $("view").classList.add("on");
 }
@@ -370,6 +377,7 @@ if (state.date !== today) {
 
 let img = null;
 let nextSlot = null;
+let doodleName = "";
 
 if (!asleep) {
   // Latest doodle whose time has come; the first one if none has.
@@ -380,6 +388,7 @@ if (!asleep) {
   }
   if (!(await fetchFile(current.name, current.url))) current = state.files[0];
   img = fm.readImage(fm.joinPath(dir, current.name));
+  doodleName = current.title || "";
   for (const f of state.files) await fetchFile(f.name, f.url);
   await notifyNew(current);
 } else {
@@ -390,12 +399,12 @@ if (!asleep) {
 }
 
 if (!config.runsInWidget && ["small", "medium", "large"].includes(PREVIEW)) {
-  const w = buildWidget(img, asleep, PREVIEW);
+  const w = buildWidget(img, asleep, PREVIEW, doodleName);
   if (PREVIEW === "small") await w.presentSmall();
   else if (PREVIEW === "medium") await w.presentMedium();
   else await w.presentLarge();
 } else if (config.runsInWidget) {
-  const w = buildWidget(img, asleep, config.widgetFamily || "large");
+  const w = buildWidget(img, asleep, config.widgetFamily || "large", doodleName);
   // When iOS should look again: the next doodle of today, else just after
   // midnight, else in an hour if we're waiting for one to be drawn.
   let refresh = new Date();
@@ -414,7 +423,8 @@ if (!config.runsInWidget && ["small", "medium", "large"].includes(PREVIEW)) {
   // Today's later doodles stay hidden until their time comes.
   const days = state.history.map((d) => {
     const files = d.date === today ? d.files.filter((f, i) => i === 0 || f.time <= hhmm) : d.files;
-    return { date: d.date, n: d.n, imgs: files.map((f) => f.url) };
+    const named = files.filter((f) => f.title);
+    return { date: d.date, n: d.n, imgs: files.map((f) => f.url), name: named.length ? named[named.length - 1].title : "" };
   });
   const wv = new WebView();
   await wv.loadHTML(galleryHTML(days, today, GALLERY_TITLE));
