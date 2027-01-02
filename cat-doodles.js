@@ -1,4 +1,6 @@
 // Cat doodles: a new doodle every day, in order, never repeating.
+// The widget shows today's doodle in a retro browser window.
+// Tapping it opens a calendar of every doodle shown so far.
 //
 // File names in the doodles folder:
 //   014.png        doodle for day 14
@@ -8,6 +10,10 @@ const REPO = "blackivony/cat-doodles";
 const FOLDER = "doodles";
 // Hour (0-23) of the notification for a day's first doodle.
 const NOTIFY_HOUR = 9;
+// Words on the browser window. {n} becomes the doodle number.
+const TITLE = "Doodle #{n} - Catscape Navigator";
+const ADDRESS = "http://www.ourcats.com/doodle/{n}";
+const GALLERY_TITLE = "Doodle archive";
 
 const fm = FileManager.local();
 const dir = fm.joinPath(fm.documentsDirectory(), "cat-doodles");
@@ -22,6 +28,8 @@ const hhmm = now.getHours() * 100 + now.getMinutes();
 
 let state = { n: 0, date: "", files: [], notified: [] };
 if (fm.fileExists(statePath)) state = JSON.parse(fm.readString(statePath));
+// history: one entry for every day a doodle was shown, oldest first.
+if (!state.history) state.history = state.date ? [{ date: state.date, n: state.n, files: state.files }] : [];
 const save = () => fm.writeString(statePath, JSON.stringify(state));
 
 // Everything in the folder, or null if GitHub can't be reached.
@@ -100,6 +108,232 @@ async function notifyNew(current) {
   save();
 }
 
+// ---------- The widget: a retro browser window ----------
+
+// Widget size in points for this phone. Slightly small is safe; too big gets cut off.
+function widgetSize(family) {
+  const s = Device.screenSize();
+  const sw = Math.min(s.width, s.height);
+  const known = { 430: [170, 364, 382], 428: [170, 364, 382], 414: [169, 360, 379], 393: [158, 338, 354], 390: [158, 338, 354], 375: [155, 329, 345] };
+  const k = known[sw] || [Math.round(sw * 0.39), Math.round(sw * 0.84), Math.round(sw * 0.88)];
+  if (family === "small") return new Size(k[0], k[0]);
+  if (family === "medium") return new Size(k[1], k[0]);
+  return new Size(k[1], k[2]);
+}
+
+const GREY = new Color("#c0c0c0");
+const DARK = new Color("#808080");
+const font = (size, bold) => new Font(bold ? "Verdana-Bold" : "Verdana", size);
+
+function label(stack, text, size, color, bold) {
+  const t = stack.addText(text);
+  t.font = font(size, bold);
+  t.textColor = color || Color.black();
+  t.lineLimit = 1;
+  t.minimumScaleFactor = 0.6;
+  return t;
+}
+
+// A raised grey button with one character on it, like the window's close box.
+function button(stack, glyph) {
+  const b = stack.addStack();
+  b.size = new Size(14, 13);
+  b.backgroundColor = GREY;
+  b.borderWidth = 1;
+  b.borderColor = Color.black();
+  b.centerAlignContent();
+  label(b, glyph, 8, Color.black(), true);
+}
+
+function buildWidget(img, asleep, family) {
+  const size = widgetSize(family);
+  const small = family === "small";
+  const w = new ListWidget();
+  w.backgroundColor = new Color("#008080");
+  w.setPadding(0, 0, 0, 0);
+  w.url = URLScheme.forRunningScript();
+
+  // Bevel: white on the top and left, dark on the bottom and right.
+  const PAD = 7;
+  const e1 = w.addStack();
+  e1.backgroundColor = Color.black();
+  e1.setPadding(0, 0, 1, 1);
+  const e2 = e1.addStack();
+  e2.backgroundColor = Color.white();
+  e2.setPadding(1, 1, 0, 0);
+  const e3 = e2.addStack();
+  e3.backgroundColor = DARK;
+  e3.setPadding(0, 0, 1, 1);
+
+  const body = e3.addStack();
+  const bw = size.width - PAD * 2 - 3 - 4;
+  const bh = size.height - PAD * 2 - 3 - 4;
+  body.size = new Size(bw + 4, bh + 4);
+  body.backgroundColor = GREY;
+  body.setPadding(2, 2, 2, 2);
+  body.layoutVertically();
+  body.spacing = 2;
+
+  // Title bar.
+  const bar = body.addStack();
+  bar.size = new Size(bw, 18);
+  const g = new LinearGradient();
+  g.colors = [new Color("#000080"), new Color("#1084d0")];
+  g.locations = [0, 1];
+  g.startPoint = new Point(0, 0.5);
+  g.endPoint = new Point(1, 0.5);
+  bar.backgroundGradient = g;
+  bar.setPadding(0, 4, 0, 2);
+  bar.centerAlignContent();
+  bar.spacing = 2;
+  // The small widget only has room for the first part of the title.
+  const title = TITLE.replace("{n}", state.n);
+  label(bar, asleep ? "404 - cats asleep" : small ? title.split(" - ")[0] : title, 9, Color.white(), true);
+  bar.addSpacer();
+  if (!small) {
+    button(bar, "_");
+    button(bar, "□");
+  }
+  button(bar, "×");
+
+  // Address bar (left out of the small widget, where there's no room).
+  if (!small) {
+    const row = body.addStack();
+    row.size = new Size(bw, 16);
+    row.centerAlignContent();
+    row.spacing = 4;
+    label(row, "Address", 8);
+    const field = row.addStack();
+    field.size = new Size(bw - 46, 14);
+    field.backgroundColor = Color.white();
+    field.borderWidth = 1;
+    field.borderColor = DARK;
+    field.setPadding(0, 3, 0, 3);
+    field.centerAlignContent();
+    label(field, ADDRESS.replace("{n}", String(state.n).padStart(3, "0")), 8);
+    field.addSpacer();
+  }
+
+  // The page: the doodle on white.
+  const ch = small ? bh - 18 - 2 : bh - 18 - 16 - 13 - 6;
+  const page = body.addStack();
+  page.size = new Size(bw, ch);
+  page.backgroundColor = Color.white();
+  page.borderWidth = 1;
+  page.borderColor = DARK;
+  page.centerAlignContent();
+  page.addSpacer();
+  if (img) {
+    const side = Math.min(bw, ch) - 4;
+    const pic = page.addImage(shrink(img));
+    pic.imageSize = new Size(side, side);
+  } else {
+    const t = page.addText("The cats are asleep.\nNew doodle soon.");
+    t.font = font(10);
+    t.textColor = Color.black();
+    t.centerAlignText();
+  }
+  page.addSpacer();
+
+  // Status bar.
+  if (!small) {
+    const status = body.addStack();
+    status.size = new Size(bw, 13);
+    status.setPadding(0, 3, 0, 3);
+    status.centerAlignContent();
+    label(status, asleep ? "Waiting for cats..." : "Done", 8);
+    status.addSpacer();
+    const sf = new DateFormatter();
+    sf.dateFormat = "EEE d MMM";
+    label(status, sf.string(now), 8);
+  }
+  return w;
+}
+
+// ---------- The gallery: a calendar of every doodle shown so far ----------
+
+function galleryHTML(days, todayStr, title) {
+  return `<!DOCTYPE html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:#008080;font:12px Verdana,Geneva,sans-serif;color:#000;padding:calc(env(safe-area-inset-top) + 10px) 8px calc(env(safe-area-inset-bottom) + 10px);-webkit-text-size-adjust:100%}
+.win{background:#c0c0c0;border:2px solid;border-color:#fff #000 #000 #fff;box-shadow:inset -1px -1px #808080;padding:3px;max-width:520px;margin:0 auto}
+.bar{background:linear-gradient(90deg,#000080,#1084d0);color:#fff;font-weight:bold;padding:4px 4px 4px 6px;display:flex;align-items:center;gap:4px}
+.bar span{flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+button{font:bold 12px Verdana,sans-serif;background:#c0c0c0;color:#000;border:2px solid;border-color:#fff #000 #000 #fff;padding:3px 9px;min-width:30px}
+button:active{border-color:#000 #fff #fff #000}
+button:disabled{color:#808080}
+.nav{display:flex;align-items:center;gap:6px;padding:6px 2px}
+.nav b{flex:1;text-align:center;font-size:13px}
+.grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px;background:#fff;border:2px solid;border-color:#808080 #fff #fff #808080;padding:2px}
+.dow{text-align:center;font-weight:bold;font-size:10px;padding:3px 0;background:#c0c0c0}
+.cell{position:relative;aspect-ratio:1;background:#efefef;overflow:hidden}
+.cell.out{background:transparent}
+.cell i{position:absolute;top:1px;left:3px;font-style:normal;font-size:9px;z-index:1;color:#606060}
+.cell.has{background:#fff;cursor:pointer}
+.cell.has i{color:#000;background:rgba(255,255,255,.8);padding:0 2px;left:1px}
+.cell img{width:100%;height:100%;object-fit:cover;display:block}
+.cell em{position:absolute;right:1px;bottom:1px;font-style:normal;font-size:9px;font-weight:bold;background:#000080;color:#fff;padding:0 3px}
+.cell.today{outline:3px solid #ff0000;outline-offset:-3px;background:#ffff99}
+.cell.today i{color:#ff0000;font-weight:bold}
+.status{display:flex;gap:6px;padding:5px 3px 2px;font-size:10px}
+.status span{flex:1}
+#view{position:fixed;inset:0;z-index:10;background:rgba(0,64,64,.85);display:none;padding:calc(env(safe-area-inset-top) + 10px) 8px 10px;overflow:auto}
+#view.on{display:block}
+#view img{display:block;width:100%;background:#fff;border:2px solid;border-color:#808080 #fff #fff #808080;margin-top:3px}
+</style></head><body>
+<div class="win">
+  <div class="bar"><span>${title}</span></div>
+  <div class="nav"><button id="prev">&#9668;</button><b id="month"></b><button id="next">&#9658;</button></div>
+  <div class="grid" id="grid"></div>
+  <div class="status"><span id="count"></span><span style="text-align:right;color:#ff0000;font-weight:bold">&#9632; today</span></div>
+</div>
+<div id="view"><div class="win"><div class="bar"><span id="vtitle"></span><button id="close">&times;</button></div><div id="vimgs"></div></div></div>
+<script>
+const DAYS = ${JSON.stringify(days)};
+const TODAY = "${todayStr}";
+const byDate = {}; DAYS.forEach(d => byDate[d.date] = d);
+const MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+const first = DAYS.length ? DAYS[0].date : TODAY;
+const minM = +first.slice(0,4) * 12 + (+first.slice(5,7) - 1);
+const maxM = +TODAY.slice(0,4) * 12 + (+TODAY.slice(5,7) - 1);
+let cur = maxM;
+const pad = n => String(n).padStart(2, "0");
+const $ = id => document.getElementById(id);
+function draw() {
+  const y = Math.floor(cur / 12), m = cur % 12;
+  $("month").textContent = MONTHS[m] + " " + y;
+  $("prev").disabled = cur <= minM; $("next").disabled = cur >= maxM;
+  let h = ["S","M","T","W","T","F","S"].map(d => '<div class="dow">' + d + '</div>').join("");
+  const lead = new Date(y, m, 1).getDay(), len = new Date(y, m + 1, 0).getDate();
+  for (let i = 0; i < lead; i++) h += '<div class="cell out"></div>';
+  for (let d = 1; d <= len; d++) {
+    const key = y + "-" + pad(m + 1) + "-" + pad(d), e = byDate[key];
+    h += '<div class="cell' + (e ? " has" : "") + (key === TODAY ? " today" : "") + '"' + (e ? ' data-d="' + key + '"' : "") + '><i>' + d + '</i>' +
+      (e ? '<img loading="lazy" src="' + e.imgs[0] + '">' + (e.imgs.length > 1 ? '<em>' + e.imgs.length + '</em>' : "") : "") + '</div>';
+  }
+  $("grid").innerHTML = h;
+  $("count").textContent = DAYS.length + (DAYS.length === 1 ? " doodle day" : " doodle days") + " so far";
+}
+function show(key) {
+  const e = byDate[key]; if (!e) return;
+  const dt = new Date(+key.slice(0,4), +key.slice(5,7) - 1, +key.slice(8,10));
+  $("vtitle").textContent = "Doodle #" + e.n + " - " + dt.getDate() + " " + MONTHS[dt.getMonth()] + " " + dt.getFullYear();
+  $("vimgs").innerHTML = e.imgs.map(u => '<img src="' + u + '">').join("");
+  $("view").classList.add("on");
+}
+$("grid").addEventListener("click", ev => { const c = ev.target.closest("[data-d]"); if (c) show(c.dataset.d); });
+$("close").addEventListener("click", () => $("view").classList.remove("on"));
+$("prev").addEventListener("click", () => { if (cur > minM) { cur--; draw(); } });
+$("next").addEventListener("click", () => { if (cur < maxM) { cur++; draw(); } });
+draw();
+</script></body></html>`;
+}
+
+// ---------- Run ----------
+
 const items = await listFolder();
 let asleep = false;
 
@@ -107,7 +341,8 @@ if (state.date !== today) {
   // New day: move to the next number, if it has been drawn yet.
   const next = items ? doodlesFor(items, state.n + 1) : [];
   if (next.length && (await fetchFile(next[0].name, next[0].url))) {
-    state = { n: state.n + 1, date: today, files: next, notified: [] };
+    state = { n: state.n + 1, date: today, files: next, notified: [], history: state.history };
+    state.history.push({ date: today, n: state.n, files: next });
     save();
   } else {
     asleep = true;
@@ -115,7 +350,11 @@ if (state.date !== today) {
 } else if (items) {
   // Same day: pick up anything added for today since the last look.
   const again = doodlesFor(items, state.n);
-  if (again.length) state.files = again;
+  if (again.length) {
+    state.files = again;
+    const last = state.history[state.history.length - 1];
+    if (last && last.date === today) last.files = again;
+  }
 }
 
 let img = null;
@@ -139,36 +378,30 @@ if (!asleep) {
   if (fm.fileExists(path)) img = fm.readImage(path);
 }
 
-const w = new ListWidget();
-w.setPadding(0, 0, 0, 0);
-if (img) {
-  w.backgroundImage = config.runsInWidget ? shrink(img) : img;
-} else {
-  w.backgroundColor = new Color("#fdf6ec");
-  w.addSpacer();
-  const t = w.addText("The cats are asleep.\nNew doodle soon.");
-  t.font = Font.mediumRoundedSystemFont(14);
-  t.textColor = new Color("#5b4636");
-  t.centerAlignText();
-  w.addSpacer();
-}
-
-// When iOS should look again: the next doodle of today, else just after
-// midnight, else in an hour if we're waiting for one to be drawn.
-let refresh = new Date();
-if (asleep) {
-  refresh.setHours(refresh.getHours() + 1);
-} else if (nextSlot) {
-  refresh = at(nextSlot.time);
-} else {
-  refresh.setDate(refresh.getDate() + 1);
-  refresh.setHours(0, 5, 0, 0);
-}
-w.refreshAfterDate = refresh;
-
 if (config.runsInWidget) {
+  const w = buildWidget(img, asleep, config.widgetFamily || "large");
+  // When iOS should look again: the next doodle of today, else just after
+  // midnight, else in an hour if we're waiting for one to be drawn.
+  let refresh = new Date();
+  if (asleep) {
+    refresh.setHours(refresh.getHours() + 1);
+  } else if (nextSlot) {
+    refresh = at(nextSlot.time);
+  } else {
+    refresh.setDate(refresh.getDate() + 1);
+    refresh.setHours(0, 5, 0, 0);
+  }
+  w.refreshAfterDate = refresh;
   Script.setWidget(w);
 } else {
-  await w.presentLarge();
+  // Opened in the app (a tap on the widget or the notification): show the gallery.
+  // Today's later doodles stay hidden until their time comes.
+  const days = state.history.map((d) => {
+    const files = d.date === today ? d.files.filter((f, i) => i === 0 || f.time <= hhmm) : d.files;
+    return { date: d.date, n: d.n, imgs: files.map((f) => f.url) };
+  });
+  const wv = new WebView();
+  await wv.loadHTML(galleryHTML(days, today, GALLERY_TITLE));
+  await wv.present(true);
 }
 Script.complete();
