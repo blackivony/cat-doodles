@@ -19,6 +19,9 @@ const TIMEZONE = "America/Los_Angeles";
 // For testing only: true makes the script forget everything and start again at
 // doodle 1 each time it runs. Leave it false on the phone the gift is for.
 const RESET = false;
+// For testing only: "small", "medium" or "large" makes a tap on play show the
+// widget itself inside Scriptable, not today's doodle. "" turns it off.
+const PREVIEW = "";
 
 const fm = FileManager.local();
 const dir = fm.joinPath(fm.documentsDirectory(), "cat-doodles");
@@ -387,7 +390,12 @@ if (!asleep) {
   if (fm.fileExists(path)) img = fm.readImage(path);
 }
 
-if (config.runsInWidget) {
+if (!config.runsInWidget && PREVIEW) {
+  const w = buildWidget(img, asleep, PREVIEW);
+  if (PREVIEW === "small") await w.presentSmall();
+  else if (PREVIEW === "medium") await w.presentMedium();
+  else await w.presentLarge();
+} else if (config.runsInWidget) {
   const w = buildWidget(img, asleep, config.widgetFamily || "large");
   // When iOS should look again: the next doodle of today, else just after
   // midnight, else in an hour if we're waiting for one to be drawn.
