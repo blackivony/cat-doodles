@@ -254,11 +254,8 @@ function buildWidget(img, asleep, family) {
   const w = new ListWidget();
   w.setPadding(0, 0, 0, 0);
   w.backgroundColor = new Color("#008080");
-  // The picture goes in as the widget's content, not its background: with the
-  // clear or tinted icon style, iOS throws a widget's background away.
-  const pic = w.addImage(dc.getImage());
-  pic.applyFillingContentMode();
-  pic.centerAlignImage();
+  // Clear and tinted icon styles strip this; the widget needs Default or Dark.
+  w.backgroundImage = dc.getImage();
   w.url = URLScheme.forRunningScript();
   return w;
 }
